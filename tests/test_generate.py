@@ -1,0 +1,75 @@
+from pathlib import Path
+import tempfile
+import unittest
+
+from pptx import Presentation
+from generate import generate, parse_markdown
+
+
+SAMPLE = """# スライド原稿
+
+## 1. 到達目標
+- 結果を確認する
+
+### ノート
+所要時間：5分
+操作後の結果を説明する。
+
+## 2. 振り返り
+- 学んだことを共有する
+
+### ノート
+所要時間：3分
+受講者に質問する。
+"""
+
+
+class GeneratorTests(unittest.TestCase):
+    def test_round_trip_and_no_overwrite(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "slides.md"
+            source.write_text(SAMPLE, encoding="utf-8")
+            output = root / "nested" / "slides.pptx"
+            self.assertEqual(generate(source, output), 2)
+            deck = Presentation(output)
+            self.assertEqual(len(deck.slides), 2)
+            self.assertEqual(deck.slides[0].shapes[0].text, "到達目標")
+            self.assertIn("結果を確認する", deck.slides[0].shapes[1].text)
+            self.assertIn("所要時間：5分", deck.slides[0].notes_slide.notes_text_frame.text)
+            self.assertIn("操作後の結果", deck.slides[0].notes_slide.notes_text_frame.text)
+            original = output.read_bytes()
+            with self.assertRaises(FileExistsError):
+                generate(source, output)
+            self.assertEqual(output.read_bytes(), original)
+
+    def test_reject_invalid_input(self):
+        for text in (
+            "", SAMPLE.replace("## 2.", "## 3."),
+            SAMPLE.replace("- 結果を確認する", "普通の段落"),
+            SAMPLE.replace("- 結果を確認する", "- " + "長" * 37),
+            SAMPLE.replace("到達目標", "長" * 27),
+            SAMPLE.replace("- 結果を確認する", "\n".join(["- 項目"] * 6)),
+            SAMPLE.replace("所要時間：5分", ""),
+            SAMPLE.replace("操作後の結果を説明する。", ""),
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                parse_markdown(text)
+
+    def test_invalid_source_leaves_no_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "bad.md"
+            source.write_text("不正な原稿", encoding="utf-8")
+            output = root / "new" / "slides.pptx"
+            with self.assertRaises(ValueError):
+                generate(source, output)
+            self.assertFalse(output.parent.exists())
+
+    def test_template_is_valid(self):
+        source = Path(__file__).resolve().parents[1] / "templates/スライド原稿_template.md"
+        self.assertEqual(len(parse_markdown(source.read_text(encoding="utf-8"))), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
