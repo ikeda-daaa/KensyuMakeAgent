@@ -3,6 +3,8 @@
 VS CodeのGitHub Copilotで、日本語チャットから研修を設計する初期版です。
 質問への回答をMarkdownに保存し、構成の承認後に教材を作成します。
 
+![研修作成Agentのイラスト](assets/training-agent-hero.png)
+
 ## はじめ方
 
 1. このリポジトリをクローンし、VS Codeでフォルダを開きます。
