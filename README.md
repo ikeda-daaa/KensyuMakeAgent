@@ -22,8 +22,8 @@ CodexがSkillを読み込まない場合は、リポジトリ内の `AGENTS.md` 
 
 ## 会話の再開・直接編集
 
-「workspace/python-basic の続きを作って」と対象を伝えます。
-既存の仕様書を読み、不足項目だけを質問します。仕様書を直接編集しても構いません。
+「python-basic の続きを作って」と対象を伝えます。
+既存の `output/python-basic/input/` を読み、不足項目だけを質問します。仕様書を直接編集しても構いません。
 複数の研修は別のIDで保存します。構成変更時は再承認して教材へ反映します。
 
 ## 保存されるもの
@@ -35,8 +35,8 @@ CodexがSkillを読み込まない場合は、リポジトリ内の `AGENTS.md` 
 | templates/ | 仕様書・構成・スライド・演習のひな形 |
 | templates/6時間研修_穴埋め_template.md | 6時間研修の原稿・スライド・演習の穴埋めシート |
 | rules/ | 教育設計・教材作成・品質確認のルール |
-| workspace/<研修ID>/ | 仕様書、構成、スライド原稿、講師ノート、演習、解答例、QA、事前準備、アンケート |
-| output/<研修ID>/ | PowerPointなどの生成物 |
+| output/<研修ID>/input/ | 研修仕様、構成、入力資料、実習データ、チャット記録 |
+| output/<研修ID>/output/ | PowerPoint、講師・受講者資料、演習、解答例、QA、ZIPなどの生成物 |
 
 ## PowerPointの生成
 
@@ -45,7 +45,8 @@ Python 3.10以降を使います。PowerShellでリポジトリのルートか�
 ```powershell
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe generate.py --input workspace/python-basic/スライド原稿.md --output output/python-basic/研修.pptx
+.venv\Scripts\python.exe init_training.py --id python-basic
+.venv\Scripts\python.exe generate.py --input output/python-basic/input/スライド原稿.md --output output/python-basic/output/研修.pptx
 ```
 
 ひな形から試す場合：
@@ -75,8 +76,8 @@ python -m venv .venv
 
 ## 既存ファイルと共有
 
-テンプレートを直接書き換えず、研修ごとのフォルダに原稿を作ります。
-実際の研修データと生成物は標準でGit管理対象外です。
+テンプレートを直接書き換えず、研修ごとの `output/<研修ID>/input/` に原稿とチャット記録を保存します。
+生成物は隣の `output/` に保存します。実際の研修データと生成物は標準でGit管理対象外です。
 このリポジトリは公開されているため、社内情報や個人情報をコミットしないでください。
 エージェントは明示的な依頼なしに教材をGitHubへ送信しません。
 

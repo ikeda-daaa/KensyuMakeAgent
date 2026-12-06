@@ -4,6 +4,7 @@ import unittest
 
 from pptx import Presentation
 from generate import generate, parse_markdown
+from init_training import initialize_training
 
 
 SAMPLE = """# スライド原稿
@@ -101,6 +102,24 @@ class GeneratorTests(unittest.TestCase):
 """
         with self.assertRaises(ValueError):
             parse_markdown(invalid)
+
+    def test_training_archive_has_input_and_output_without_overwrite(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "templates").mkdir()
+            (root / "templates/研修仕様_template.md").write_text("# 仕様", encoding="utf-8")
+            project = initialize_training(root, "python-basic")
+            self.assertTrue((project / "input").is_dir())
+            self.assertTrue((project / "output").is_dir())
+            self.assertTrue((project / "input/研修仕様.md").exists())
+            self.assertTrue((project / "input/チャット記録.md").exists())
+            self.assertTrue((project / "output/README.md").exists())
+            custom = project / "input/チャット記録.md"
+            custom.write_text("利用者の記録", encoding="utf-8")
+            initialize_training(root, "python-basic")
+            self.assertEqual(custom.read_text(encoding="utf-8"), "利用者の記録")
+            with self.assertRaises(ValueError):
+                initialize_training(root, "../unsafe")
 
     def test_code_block_is_rendered(self):
         with tempfile.TemporaryDirectory() as folder:
