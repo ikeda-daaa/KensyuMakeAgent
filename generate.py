@@ -140,12 +140,21 @@ def parse_markdown(text: str) -> list[Slide]:
     return slides
 
 
+def parse_source(text: str) -> list[Slide]:
+    """Parse either the legacy slide Markdown or the story-first manuscript."""
+    if re.search(r"(?m)^#\s+講師原稿\s*$", text.lstrip("\ufeff")):
+        from story import story_to_slides
+
+        return story_to_slides(text)
+    return parse_markdown(text)
+
+
 def generate(source: Path, destination: Path) -> int:
     if destination.suffix.lower() != ".pptx":
         raise ValueError("出力ファイルの拡張子は .pptx にしてください")
     if destination.exists():
         raise FileExistsError(f"既存ファイルを保護しました: {destination}")
-    slides = parse_markdown(source.read_text(encoding="utf-8-sig"))
+    slides = parse_source(source.read_text(encoding="utf-8-sig"))
     from io import BytesIO
     from pptx import Presentation
     from pptx.dml.color import RGBColor
@@ -161,11 +170,11 @@ def generate(source: Path, destination: Path) -> int:
             Inches(x), Inches(y), Inches(w), Inches(h)
         ).text_frame
         frame.word_wrap = True
-        if alignment is not None:
-            frame.paragraphs[0].alignment = alignment
         for index, text in enumerate(lines):
             paragraph = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
             paragraph.text = text
+            if alignment is not None:
+                paragraph.alignment = alignment
             paragraph.space_after = Pt(18)
             paragraph.font.name = font_name
             paragraph.font.size = Pt(size)
@@ -189,6 +198,9 @@ def generate(source: Path, destination: Path) -> int:
             textbox(slide, 1.0, 2.4, 11.3, 1.3, [content.title], 34, "FFFFFF", True, alignment=PP_ALIGN.CENTER)
             if content.bullets:
                 textbox(slide, 1.5, 4.1, 10.3, 1.2, content.bullets, 22, "DCEBFA", alignment=PP_ALIGN.CENTER)
+        elif content.title == "社員行動憲章":
+            textbox(slide, 0.7, 0.7, 11.9, 0.8, [content.title], 28, "17365D", True)
+            textbox(slide, 2.2, 2.0, 8.9, 4.5, content.bullets, 32, "202C3A", True, alignment=PP_ALIGN.CENTER)
         elif content.slide_type == "休憩":
             accent_box(slide, 0.0, 0.0, 13.333, 7.5, "EAF4F4")
             textbox(slide, 1.0, 2.6, 11.3, 1.2, [content.title], 36, "176B87", True, alignment=PP_ALIGN.CENTER)

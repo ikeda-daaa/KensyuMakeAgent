@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from pptx import Presentation
-from generate import generate, parse_markdown
+from generate import generate, parse_markdown, parse_source
 from generate_manuscript import generate as generate_manuscript
 from init_training import initialize_training
 
@@ -89,6 +89,49 @@ class GeneratorTests(unittest.TestCase):
         slides = parse_markdown(source.read_text(encoding="utf-8"))
         self.assertEqual(len(slides), 2)
         self.assertEqual([slide.slide_type for slide in slides], ["表題", "実習コード"])
+
+    def test_story_template_expands_intro_and_units(self):
+        source = Path(__file__).resolve().parents[1] / "templates/講師原稿_template.md"
+        slides = parse_source(source.read_text(encoding="utf-8"))
+        self.assertEqual(len(slides), 13)
+        self.assertEqual(slides[0].title, "PythonでCSVを集計する")
+        self.assertEqual(slides[1].title, "社員行動憲章")
+        self.assertEqual(slides[1].bullets, ["1", "2", "3"])
+        self.assertEqual(slides[1].slide_type, "説明")
+        self.assertEqual(slides[5].title, "U01｜CSVを読む：用語")
+        self.assertEqual(slides[6].slide_type, "実習")
+        self.assertIn("体験：講師デモ", slides[6].bullets[0])
+
+    def test_story_charter_slide_has_numbers_without_bullet_prefix(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = Path(__file__).resolve().parents[1] / "templates/講師原稿_template.md"
+            output = root / "story.pptx"
+            self.assertEqual(generate(source, output), 13)
+            deck = Presentation(output)
+            charter_text = "\n".join(shape.text for shape in deck.slides[1].shapes if hasattr(shape, "text"))
+            self.assertIn("社員行動憲章", charter_text)
+            self.assertIn("1\n2\n3", charter_text)
+            self.assertNotIn("・1", charter_text)
+
+    def test_story_manuscript_has_intro_and_unit_headings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = Path(__file__).resolve().parents[1] / "templates/講師原稿_template.md"
+            output = root / "story.docx"
+            self.assertEqual(generate_manuscript(source, output), 13)
+            from docx import Document
+
+            text = "\n".join(paragraph.text for paragraph in Document(output).paragraphs)
+            self.assertIn("スライド 02｜社員行動憲章", text)
+            self.assertIn("スライド 06｜U01｜CSVを読む：用語", text)
+            self.assertIn("スライド 13｜U02｜次の用語へ", text)
+
+    def test_story_charter_accepts_only_three_numbers(self):
+        source = Path(__file__).resolve().parents[1] / "templates/講師原稿_template.md"
+        invalid = source.read_text(encoding="utf-8").replace("- 3\n所要時間：5分", "- 3\n- 補足\n所要時間：5分")
+        with self.assertRaises(ValueError):
+            parse_source(invalid)
 
     def test_slide_type_requires_code_for_code_practice(self):
         invalid = """# スライド原稿

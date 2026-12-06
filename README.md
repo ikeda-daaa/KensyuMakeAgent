@@ -3,6 +3,8 @@
 OpenAI Codexで、日本語チャットから研修を設計する初期版です。
 質問への回答をMarkdownに保存し、構成の承認後に教材を作成します。
 
+研修の話の流れはPythonに限定しません。プログラミング言語、ラズパイ、PLCなど、技術分野が変わっても同じストーリー構造を使えます。
+
 ![研修作成Agentのイラスト](assets/training-agent-hero.png)
 
 ## はじめ方
@@ -55,13 +57,15 @@ CodexがSkillを読み込まない場合は、リポジトリ内の `AGENTS.md` 
 | --- | --- |
 | AGENTS.md | Codex共通指示・既存ファイルの保護 |
 | .agents/skills/training-author/ | Codex用の研修作成Skill |
-| templates/ | 仕様書・構成・スライド・演習のひな形 |
+| templates/ | 仕様書・構成・講師原稿・スライド・演習のひな形 |
+| templates/講師原稿_template.md | 導入、用語、体験、確認、接続を記述するストーリー原稿のひな形 |
+| templates/研修ストーリー_template.md | プログラミング言語、ラズパイ、PLCなどに共通する章立てと時間の流れのひな形 |
 | templates/6時間研修_穴埋め_template.md | 6時間研修の原稿・スライド・演習の穴埋めシート |
 | rules/ | 教育設計・教材作成・品質確認のルール |
 | output/<研修ID>/input/ | 研修仕様、構成、入力資料、実習データ、チャット記録 |
 | output/<研修ID>/output/ | PowerPoint、講師用Word原稿、受講者資料、演習、解答例、QA、ZIPなどの生成物 |
 
-## PowerPointの生成
+## PowerPointとWordの生成
 
 Python 3.10以降を使います。PowerShellでリポジトリのルートから実行してください。
 
@@ -69,11 +73,18 @@ Python 3.10以降を使います。PowerShellでリポジトリのルートか�
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe init_training.py --id python-basic
-.venv\Scripts\python.exe generate.py --input output/python-basic/input/スライド原稿.md --output output/python-basic/output/研修.pptx
-.venv\Scripts\python.exe generate_manuscript.py --input output/python-basic/input/スライド原稿.md --output output/python-basic/output/講師用進行原稿.docx
+.venv\Scripts\python.exe generate.py --input output/python-basic/input/講師原稿.md --output output/python-basic/output/研修.pptx
+.venv\Scripts\python.exe generate_manuscript.py --input output/python-basic/input/講師原稿.md --output output/python-basic/output/講師用進行原稿.docx
 ```
 
 ひな形から試す場合：
+
+```powershell
+.venv\Scripts\python.exe generate.py --input templates/講師原稿_template.md --output output/sample/ストーリー研修.pptx
+.venv\Scripts\python.exe generate_manuscript.py --input templates/講師原稿_template.md --output output/sample/ストーリー講師用進行原稿.docx
+```
+
+従来形式を試す場合：
 
 ```powershell
 .venv\Scripts\python.exe generate.py --input templates/スライド原稿_template.md --output output/sample/研修.pptx
@@ -82,6 +93,33 @@ python -m venv .venv
 
 出力先に同名ファイルがある場合はエラーにして保護します。別の名前を指定してください。
 入力をすべて検証してから出力します。本文が多い場合は内容を分割してください。
+
+### ストーリー原稿の形式
+
+新規研修では `講師原稿.md` を正本にします。先頭に導入を置き、次の順序を必ず守ります。
+
+```text
+表題 → 社員行動憲章 → 講師自己紹介 → 受講者自己紹介 → 目的・到達目標 → 学習単位
+```
+
+「社員行動憲章」スライドの表示内容は `1`、`2`、`3` だけです。各学習単位は `U01` から連続させ、用語、前提、体験、確認、接続、ヒント、再試行、所要時間、講師原稿を記載します。1つの学習単位から、用語説明・体験・確認・次への接続に対応する2〜4枚のスライドを生成します。
+
+```markdown
+## 学習単位
+
+### 学習単位 U01｜CSVを読む
+用語：CSV、行、列
+前提：ファイルと表の違い
+体験：講師デモでCSVを読み込み、結果を予測する
+確認：CSVの行と列を説明できる
+接続：次は条件を指定して行を絞り込む
+ヒント：列名を確認する
+再試行：列名を表示してから、もう一度読み込む
+所要時間：20分
+講師原稿：用語を確認してからデモを行い、結果を受講者と確認します。
+```
+
+従来の `スライド原稿.md` 形式も引き続き読み込めます。既存教材を壊さず、新規作成からストーリー形式へ移行できます。
 
 ### スライド原稿の形式
 

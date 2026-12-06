@@ -5,7 +5,7 @@ import argparse
 import re
 from pathlib import Path
 
-from generate import Slide, parse_markdown
+from generate import Slide, parse_source
 
 
 DURATION_RE = re.compile(r"所要時間[：:]\s*(\d+)\s*分")
@@ -151,7 +151,7 @@ def generate(source: Path, destination: Path) -> int:
     if destination.exists():
         raise FileExistsError(f"既存ファイルを保護しました: {destination}")
 
-    slides = parse_markdown(source.read_text(encoding="utf-8-sig"))
+    slides = parse_source(source.read_text(encoding="utf-8-sig"))
     from docx import Document
 
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -175,8 +175,8 @@ def generate(source: Path, destination: Path) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="スライド原稿から講師用Word原稿を生成します")
-    parser.add_argument("--input", type=Path, required=True, help="スライド原稿Markdown")
+    parser = argparse.ArgumentParser(description="講師原稿またはスライド原稿から講師用Word原稿を生成します")
+    parser.add_argument("--input", type=Path, required=True, help="講師原稿Markdownまたは従来形式のスライド原稿Markdown")
     parser.add_argument("--output", type=Path, required=True, help="出力するWordファイル")
     args = parser.parse_args()
     count = generate(args.input, args.output)
