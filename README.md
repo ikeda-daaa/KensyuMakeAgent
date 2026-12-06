@@ -1,6 +1,6 @@
 # KensyuMakeAgent
 
-VS CodeのGitHub Copilotで、日本語チャットから研修を設計する初期版です。
+OpenAI Codexで、日本語チャットから研修を設計する初期版です。
 質問への回答をMarkdownに保存し、構成の承認後に教材を作成します。
 
 ![研修作成Agentのイラスト](assets/training-agent-hero.png)
@@ -17,18 +17,7 @@ VS CodeのGitHub Copilotで、日本語チャットから研修を設計する�
 
 Codex用の永続的な指示は `AGENTS.md`、研修作成の手順は `.agents/skills/training-author/SKILL.md` にあります。Codexはリポジトリ内の `AGENTS.md` を作業時の指示として読み込み、プロジェクト内Skillを必要な作業で利用します。
 
-### GitHub Copilotで使う
-
-1. このリポジトリをクローンし、VS Codeでフォルダを開きます。
-2. GitHub Copilotを利用できるアカウントでサインインします。
-3. Copilot Chatのエージェント選択から **Training Agent** を選びます。
-4. 「初心者向けPython研修を作りたい。3時間、8人、CSVを集計できるようにしたい」のように話しかけます。
-5. 質問に回答します。結果は workspace/<研修ID>/研修仕様.md に保存されます。
-6. 提案された構成と時間配分を確認して「この構成v1を承認」と回答します。
-7. 教材ができたら内容と表示を確認します。
-
-エージェントが見つからない場合は .github/agents/training.agent.md があることと、VS Code・Copilotの更新状態を確認し、ウィンドウを再読み込みしてください。
-定義形式は [VS Code公式ドキュメント](https://code.visualstudio.com/docs/agent-customization/custom-agents) を参照してください。
+CodexがSkillを読み込まない場合は、リポジトリ内の `AGENTS.md` と `.agents/skills/training-author/SKILL.md` が存在することを確認してください。
 利用できるツールや編集権限は利用環境の設定に依存します。
 
 ## 会話の再開・直接編集
@@ -41,8 +30,8 @@ Codex用の永続的な指示は `AGENTS.md`、研修作成の手順は `.agents
 
 | 場所 | 内容 |
 | --- | --- |
-| .github/agents/ | 研修作成エージェント1つ |
-| .github/copilot-instructions.md | 共通指示・既存ファイルの保護 |
+| AGENTS.md | Codex共通指示・既存ファイルの保護 |
+| .agents/skills/training-author/ | Codex用の研修作成Skill |
 | templates/ | 仕様書・構成・スライド・演習のひな形 |
 | rules/ | 教育設計・教材作成・品質確認のルール |
 | workspace/<研修ID>/ | 仕様書、構成、スライド原稿、講師ノート、演習、解答例、QA、事前準備、アンケート |
