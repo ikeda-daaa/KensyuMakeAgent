@@ -7,6 +7,32 @@ from pathlib import Path
 import re
 import unicodedata
 
+SLIDE_TYPE_ALIASES = {
+    "表題": "表題",
+    "タイトル": "表題",
+    "自己紹介": "自己紹介",
+    "アジェンダ": "アジェンダ",
+    "目次": "アジェンダ",
+    "章の切り替え": "章区切り",
+    "章区切り": "章区切り",
+    "説明": "説明",
+    "説明用": "説明",
+    "デモ": "デモ",
+    "画面説明": "デモ",
+    "実習用のコード記載あり": "実習コード",
+    "実習コード": "実習コード",
+    "コード実習": "実習コード",
+    "実習": "実習",
+    "実習用": "実習",
+    "注意": "注意",
+    "トラブル対応": "注意",
+    "成果発表": "成果発表",
+    "まとめ": "まとめ",
+    "質疑応答": "質疑応答",
+    "Q&A": "質疑応答",
+    "休憩": "休憩",
+}
+
 
 @dataclass
 class CodeBlock:
@@ -17,6 +43,7 @@ class CodeBlock:
 @dataclass
 class Slide:
     title: str
+    slide_type: str = "説明"
     bullets: list[str] = field(default_factory=list)
     code_blocks: list[CodeBlock] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -32,6 +59,7 @@ def parse_markdown(text: str) -> list[Slide]:
     in_code = False
     code_language = ""
     code_lines: list[str] = []
+    pending_type: str | None = None
     seen_header = False
     for line_no, raw in enumerate(text.lstrip("\ufeff").splitlines(), 1):
         line = raw.strip()
@@ -45,13 +73,28 @@ def parse_markdown(text: str) -> list[Slide]:
                 code_lines.append(raw.rstrip())
             continue
         heading = re.fullmatch(r"## (\d+)\. (.+)", line)
+        type_comment = re.fullmatch(r"<!--\s*(?:種類|type)\s*:\s*(.+?)\s*-->", line, re.IGNORECASE)
+        if type_comment:
+            raw_type = type_comment[1]
+            slide_type = SLIDE_TYPE_ALIASES.get(raw_type)
+            if slide_type is None:
+                allowed = "、".join(sorted(set(SLIDE_TYPE_ALIASES.values())))
+                raise ValueError(f"行{line_no}: 未対応のスライド種類です。使用可能: {allowed}")
+            if slides and not in_notes and not slides[-1].bullets and not slides[-1].code_blocks:
+                slides[-1].slide_type = slide_type
+            elif slides and not in_notes:
+                slides[-1].slide_type = slide_type
+            else:
+                pending_type = slide_type
+            continue
         if heading:
             if int(heading[1]) != len(slides) + 1:
                 raise ValueError(f"行{line_no}: スライド番号は1から連続させてください")
             title = heading[2].strip()
             if width(title) > 52:
                 raise ValueError(f"行{line_no}: タイトルが長すぎます（全角約26文字まで）")
-            slides.append(Slide(title))
+            slides.append(Slide(title, pending_type or "説明"))
+            pending_type = None
             in_notes = False
         elif line == "# スライド原稿" and not slides and not seen_header:
             seen_header = True
@@ -81,7 +124,9 @@ def parse_markdown(text: str) -> list[Slide]:
     if not slides:
         raise ValueError("スライドがありません")
     for number, slide in enumerate(slides, 1):
-        if not slide.bullets and not slide.code_blocks:
+        if slide.slide_type == "実習コード" and not slide.code_blocks:
+            raise ValueError(f"スライド{number}: 実習コードにはコードブロックが必要です")
+        if slide.slide_type not in {"表題", "休憩"} and not slide.bullets and not slide.code_blocks:
             raise ValueError(f"スライド{number}: 本文またはコードが必要です")
         if len(slide.bullets) > 5:
             raise ValueError(f"スライド{number}: 本文は最大5項目にしてください")
@@ -104,17 +149,20 @@ def generate(source: Path, destination: Path) -> int:
     from io import BytesIO
     from pptx import Presentation
     from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
     from pptx.util import Inches, Pt
 
     presentation = Presentation()
     presentation.slide_width = Inches(13.333)
     presentation.slide_height = Inches(7.5)
 
-    def textbox(slide, x, y, w, h, lines, size, color, bold=False, font_name="Meiryo"):
+    def textbox(slide, x, y, w, h, lines, size, color, bold=False, font_name="Meiryo", alignment=None):
         frame = slide.shapes.add_textbox(
             Inches(x), Inches(y), Inches(w), Inches(h)
         ).text_frame
         frame.word_wrap = True
+        if alignment is not None:
+            frame.paragraphs[0].alignment = alignment
         for index, text in enumerate(lines):
             paragraph = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
             paragraph.text = text
@@ -124,18 +172,46 @@ def generate(source: Path, destination: Path) -> int:
             paragraph.font.bold = bold
             paragraph.font.color.rgb = RGBColor.from_string(color)
 
+    def accent_box(slide, x, y, w, h, color):
+        box = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE,
+                                     Inches(x), Inches(y), Inches(w), Inches(h))
+        box.fill.solid()
+        box.fill.fore_color.rgb = RGBColor.from_string(color)
+        box.line.fill.background()
+        return box
+
     for index, content in enumerate(slides, 1):
         slide = presentation.slides.add_slide(presentation.slide_layouts[6])
-        textbox(slide, 0.7, 0.5, 11.9, 0.8, [content.title], 28, "17365D", True)
-        bullet_height = 1.55 if content.bullets and content.code_blocks else 4.9
-        if content.bullets:
-            textbox(slide, 0.9, 1.55, 11.5, bullet_height,
-                    ["・" + bullet for bullet in content.bullets], 22, "202C3A")
+        from pptx.enum.text import PP_ALIGN
+        if content.slide_type == "表題":
+            slide.background.fill.solid()
+            slide.background.fill.fore_color.rgb = RGBColor.from_string("17365D")
+            textbox(slide, 1.0, 2.4, 11.3, 1.3, [content.title], 34, "FFFFFF", True, alignment=PP_ALIGN.CENTER)
+            if content.bullets:
+                textbox(slide, 1.5, 4.1, 10.3, 1.2, content.bullets, 22, "DCEBFA", alignment=PP_ALIGN.CENTER)
+        elif content.slide_type == "休憩":
+            accent_box(slide, 0.0, 0.0, 13.333, 7.5, "EAF4F4")
+            textbox(slide, 1.0, 2.6, 11.3, 1.2, [content.title], 36, "176B87", True, alignment=PP_ALIGN.CENTER)
+            textbox(slide, 1.5, 4.2, 10.3, 0.8, content.bullets or ["再開時刻を確認してください"], 20, "2D4A5A", alignment=PP_ALIGN.CENTER)
+        else:
+            title_color = {"章区切り": "FFFFFF", "まとめ": "176B87", "注意": "A4491B", "成果発表": "5E3A8A"}.get(content.slide_type, "17365D")
+            if content.slide_type == "章区切り":
+                accent_box(slide, 0.0, 0.0, 13.333, 7.5, "17365D")
+                textbox(slide, 1.0, 2.7, 11.3, 1.1, [content.title], 32, title_color, True, alignment=PP_ALIGN.CENTER)
+            else:
+                textbox(slide, 0.7, 0.5, 11.9, 0.8, [content.title], 28, title_color, True)
+            bullet_height = 1.55 if content.bullets and content.code_blocks else 4.9
+            body_y = 1.55
+            if content.bullets:
+                if content.slide_type in {"実習", "実習コード"}:
+                    accent_box(slide, 0.72, 1.42, 11.85, bullet_height + 0.2, "FFF4E5" if content.slide_type == "実習" else "EAF2FF")
+                    body_y = 1.62
+                textbox(slide, 0.9, body_y, 11.5, bullet_height,
+                        ["・" + bullet for bullet in content.bullets], 22, "202C3A")
         if content.code_blocks:
             code_text = "\n\n".join("\n".join(block.lines) for block in content.code_blocks)
             code_y = 3.0 if content.bullets else 1.55
             code_height = 4.55 if content.bullets else 5.0
-            from pptx.enum.shapes import MSO_SHAPE
             box = slide.shapes.add_shape(
                 MSO_SHAPE.ROUNDED_RECTANGLE,
                 Inches(0.9), Inches(code_y), Inches(11.5), Inches(code_height),

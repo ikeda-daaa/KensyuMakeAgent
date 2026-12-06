@@ -26,6 +26,7 @@
 - `rules/研修構成ルール.md`
 - `rules/教材作成ルール.md`
 - `rules/品質チェック.md`
+- `rules/スライド種類ルール.md`
 - `templates/研修仕様_template.md`
 - `templates/研修構成_template.md`
 - `templates/スライド原稿_template.md`

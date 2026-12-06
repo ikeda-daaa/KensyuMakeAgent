@@ -84,7 +84,23 @@ class GeneratorTests(unittest.TestCase):
 
     def test_template_is_valid(self):
         source = Path(__file__).resolve().parents[1] / "templates/スライド原稿_template.md"
-        self.assertEqual(len(parse_markdown(source.read_text(encoding="utf-8"))), 2)
+        slides = parse_markdown(source.read_text(encoding="utf-8"))
+        self.assertEqual(len(slides), 2)
+        self.assertEqual([slide.slide_type for slide in slides], ["表題", "実習コード"])
+
+    def test_slide_type_requires_code_for_code_practice(self):
+        invalid = """# スライド原稿
+
+<!-- 種類: 実習コード -->
+## 1. コードを書く
+- 課題に取り組む
+
+### ノート
+所要時間：10分
+コードを実行する。
+"""
+        with self.assertRaises(ValueError):
+            parse_markdown(invalid)
 
     def test_code_block_is_rendered(self):
         with tempfile.TemporaryDirectory() as folder:
