@@ -7,6 +7,18 @@ VS CodeのGitHub Copilotで、日本語チャットから研修を設計する�
 
 ## はじめ方
 
+### Codexで使う
+
+1. Codexでこのリポジトリを開きます。
+2. 「初心者向けPython研修を作りたい。3時間、8人、CSVを集計できるようにしたい」のように入力します。
+3. Codexは `AGENTS.md` と `training-author` Skillを読み、必要な項目だけを質問します。
+4. 提案された構成と時間配分を確認して「この構成v1を承認」と回答します。
+5. 承認後に、研修原稿・講師ノート・演習・想定QA・PowerPointを作成します。
+
+Codex用の永続的な指示は `AGENTS.md`、研修作成の手順は `.agents/skills/training-author/SKILL.md` にあります。Codexはリポジトリ内の `AGENTS.md` を作業時の指示として読み込み、プロジェクト内Skillを必要な作業で利用します。
+
+### GitHub Copilotで使う
+
 1. このリポジトリをクローンし、VS Codeでフォルダを開きます。
 2. GitHub Copilotを利用できるアカウントでサインインします。
 3. Copilot Chatのエージェント選択から **Training Agent** を選びます。
