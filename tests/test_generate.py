@@ -93,21 +93,22 @@ class GeneratorTests(unittest.TestCase):
     def test_story_template_expands_intro_and_units(self):
         source = Path(__file__).resolve().parents[1] / "templates/講師原稿_template.md"
         slides = parse_source(source.read_text(encoding="utf-8"))
-        self.assertEqual(len(slides), 13)
+        self.assertEqual(len(slides), 17)
         self.assertEqual(slides[0].title, "PythonでCSVを集計する")
         self.assertEqual(slides[1].title, "社員行動憲章")
         self.assertEqual(slides[1].bullets, ["1", "2", "3"])
         self.assertEqual(slides[1].slide_type, "説明")
-        self.assertEqual(slides[5].title, "U01｜CSVを読む：用語")
-        self.assertEqual(slides[6].slide_type, "実習")
-        self.assertIn("体験：講師デモ", slides[6].bullets[0])
+        self.assertEqual(slides[5].title, "U01｜用語：CSV")
+        self.assertEqual(slides[7].title, "U01｜用語：列")
+        self.assertEqual(slides[8].slide_type, "実習")
+        self.assertIn("体験：講師デモ", slides[8].bullets[0])
 
     def test_story_charter_slide_has_numbers_without_bullet_prefix(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             source = Path(__file__).resolve().parents[1] / "templates/講師原稿_template.md"
             output = root / "story.pptx"
-            self.assertEqual(generate(source, output), 13)
+            self.assertEqual(generate(source, output), 17)
             deck = Presentation(output)
             charter_text = "\n".join(shape.text for shape in deck.slides[1].shapes if hasattr(shape, "text"))
             self.assertIn("社員行動憲章", charter_text)
@@ -119,17 +120,26 @@ class GeneratorTests(unittest.TestCase):
             root = Path(folder)
             source = Path(__file__).resolve().parents[1] / "templates/講師原稿_template.md"
             output = root / "story.docx"
-            self.assertEqual(generate_manuscript(source, output), 13)
+            self.assertEqual(generate_manuscript(source, output), 17)
             from docx import Document
 
             text = "\n".join(paragraph.text for paragraph in Document(output).paragraphs)
             self.assertIn("スライド 02｜社員行動憲章", text)
-            self.assertIn("スライド 06｜U01｜CSVを読む：用語", text)
-            self.assertIn("スライド 13｜U02｜次の用語へ", text)
+            self.assertIn("スライド 06｜U01｜用語：CSV", text)
+            self.assertIn("スライド 17｜U02｜次の用語へ", text)
 
     def test_story_charter_accepts_only_three_numbers(self):
         source = Path(__file__).resolve().parents[1] / "templates/講師原稿_template.md"
         invalid = source.read_text(encoding="utf-8").replace("- 3\n所要時間：5分", "- 3\n- 補足\n所要時間：5分")
+        with self.assertRaises(ValueError):
+            parse_source(invalid)
+
+    def test_story_terms_require_meanings(self):
+        source = Path(__file__).resolve().parents[1] / "templates/講師原稿_template.md"
+        invalid = source.read_text(encoding="utf-8").replace(
+            "用語：CSV＝カンマで区切った表形式のデータ、行＝1件分のデータ、列＝データの項目",
+            "用語：CSV、行＝1件分のデータ、列＝データの項目",
+        )
         with self.assertRaises(ValueError):
             parse_source(invalid)
 

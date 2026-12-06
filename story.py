@@ -108,7 +108,7 @@ def parse_story(text: str) -> Story:
             continue
         if current is not None:
             body.append(raw)
-        elif line and line != "# 講師原稿":
+        elif line and line != "# 講師原稿" and not line.startswith("<!--"):
             raise ValueError(f"行{line_no}: セクションの外に本文があります")
     finish()
 
@@ -148,6 +148,7 @@ def _validate_section(section: StorySection, *, is_unit: bool) -> None:
         missing = [name for name in required if not section.fields.get(name)]
         if missing:
             raise ValueError(f"行{section.line_no}: 学習単位に不足している項目があります: {', '.join(missing)}")
+        _term_entries(section.fields["用語"])
 
 
 def _notes(section: StorySection, prefix: str = "") -> str:
@@ -155,6 +156,22 @@ def _notes(section: StorySection, prefix: str = "") -> str:
     if prefix:
         body = f"{prefix}{body}"
     return f"所要時間：{section.fields['所要時間']}\n{body}".strip()
+
+
+def _term_entries(value: str) -> list[tuple[str, str]]:
+    """Parse 「用語＝意味、用語＝意味」 entries."""
+    entries: list[tuple[str, str]] = []
+    for raw_entry in re.split(r"[、,，;；]", value):
+        entry = raw_entry.strip()
+        if not entry:
+            continue
+        match = re.fullmatch(r"(.+?)\s*[＝=:：]\s*(.+)", entry)
+        if match is None:
+            raise ValueError(f"用語は「用語＝意味」の形式で指定してください: {entry}")
+        entries.append((match[1].strip(), match[2].strip()))
+    if not entries:
+        raise ValueError("用語を1つ以上指定してください")
+    return entries
 
 
 def _add_slide_markdown(lines: list[str], number: int, title: str, slide_type: str, bullets: list[str], notes: str, section: StorySection | None = None) -> None:
@@ -202,18 +219,16 @@ def story_to_slides(text: str):
         unit_match = UNIT_RE.fullmatch(unit.name)
         assert unit_match is not None
         unit_id = unit_match[1]
-        unit_title = unit.fields["単位タイトル"]
-        base = f"{unit_id}｜{unit_title}"
-        common = unit.notes
-        _add_slide_markdown(
-            markdown,
-            number,
-            f"{base}：用語",
-            "説明",
-            [f"用語：{unit.fields['用語']}", f"前提：{unit.fields['前提']}"],
-            _notes(unit, "用語を提示し、前提を確認する。"),
-        )
-        number += 1
+        for term, meaning in _term_entries(unit.fields["用語"]):
+            _add_slide_markdown(
+                markdown,
+                number,
+                f"{unit_id}｜用語：{term}",
+                "説明",
+                [f"用語：{term}", f"意味：{meaning}"],
+                _notes(unit, f"「{term}」が何を指す言葉かを説明し、前提を確認する。"),
+            )
+            number += 1
         _add_slide_markdown(
             markdown,
             number,
