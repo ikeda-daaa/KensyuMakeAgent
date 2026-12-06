@@ -23,6 +23,22 @@ SAMPLE = """# スライド原稿
 受講者に質問する。
 """
 
+CODE_SAMPLE = """# スライド原稿
+
+## 1. CSVを読み込む
+- CSVを表として読み込む
+
+```python
+import pandas as pd
+df = pd.read_csv("sales.csv")
+print(df.head())
+```
+
+### ノート
+所要時間：10分
+読み込み結果を確認する。
+"""
+
 
 class GeneratorTests(unittest.TestCase):
     def test_round_trip_and_no_overwrite(self):
@@ -69,6 +85,20 @@ class GeneratorTests(unittest.TestCase):
     def test_template_is_valid(self):
         source = Path(__file__).resolve().parents[1] / "templates/スライド原稿_template.md"
         self.assertEqual(len(parse_markdown(source.read_text(encoding="utf-8"))), 2)
+
+    def test_code_block_is_rendered(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "code.md"
+            source.write_text(CODE_SAMPLE, encoding="utf-8")
+            slides = parse_markdown(CODE_SAMPLE)
+            self.assertEqual(slides[0].code_blocks[0].language, "python")
+            self.assertIn("pd.read_csv", slides[0].code_blocks[0].lines[1])
+            output = root / "code.pptx"
+            self.assertEqual(generate(source, output), 1)
+            deck = Presentation(output)
+            all_text = "\n".join(shape.text for shape in deck.slides[0].shapes if hasattr(shape, "text"))
+            self.assertIn("pd.read_csv", all_text)
 
 
 if __name__ == "__main__":
