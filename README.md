@@ -13,7 +13,7 @@ OpenAI Codexで、日本語チャットから研修を設計する初期版で�
 2. 「初心者向けPython研修を作りたい。6時間、8人、CSVを集計できるようにしたい」のように入力します。
 3. Codexは `AGENTS.md` と `training-author` Skillを読み、必要な項目だけを質問します。
 4. 提案された構成と時間配分を確認して「この構成v1を承認」と回答します。
-5. 承認後に、研修原稿・講師ノート・演習・想定QA・PowerPointを作成します。
+5. 承認後に、受講者向けスライドと講師用進行原稿（Word）・演習・想定QAを作成します。
 
 Codex用の永続的な指示は `AGENTS.md`、研修作成の手順は `.agents/skills/training-author/SKILL.md` にあります。Codexはリポジトリ内の `AGENTS.md` を作業時の指示として読み込み、プロジェクト内Skillを必要な作業で利用します。
 
@@ -31,7 +31,7 @@ CodexがSkillを読み込まない場合は、リポジトリ内の `AGENTS.md` 
 | 3. 条件追加 | `昼休憩45分、インターネット接続可、Excelを使います` | 時間、環境、題材を仕様書へ反映。以前の案があれば最新回答で更新 |
 | 4. 構成確認 | `構成案を見せてください` | 時間割、到達目標、演習、教材範囲を `input/研修構成.md` に保存し、承認を依頼 |
 | 5. 承認 | `構成v1を承認します` | 承認版を記録。対象版が不明な「OK」だけでは作成を開始しない |
-| 6. 教材作成 | `承認した構成で教材を作成してください` | PowerPoint、講師ノート、演習、QAなどを `output/<研修ID>/output/` に生成 |
+| 6. 教材作成 | `承認した構成で教材を作成してください` | PowerPoint、講師用Word原稿、演習、QAなどを `output/<研修ID>/output/` に生成 |
 | 7. 再開 | `<研修ID>の続きを作って` | `input/` の仕様書とチャット記録を読み、回答済みの質問を繰り返さずに再開 |
 
 最初の入力は次のように書けば十分です。
@@ -59,7 +59,7 @@ CodexがSkillを読み込まない場合は、リポジトリ内の `AGENTS.md` 
 | templates/6時間研修_穴埋め_template.md | 6時間研修の原稿・スライド・演習の穴埋めシート |
 | rules/ | 教育設計・教材作成・品質確認のルール |
 | output/<研修ID>/input/ | 研修仕様、構成、入力資料、実習データ、チャット記録 |
-| output/<研修ID>/output/ | PowerPoint、講師・受講者資料、演習、解答例、QA、ZIPなどの生成物 |
+| output/<研修ID>/output/ | PowerPoint、講師用Word原稿、受講者資料、演習、解答例、QA、ZIPなどの生成物 |
 
 ## PowerPointの生成
 
@@ -70,12 +70,14 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe init_training.py --id python-basic
 .venv\Scripts\python.exe generate.py --input output/python-basic/input/スライド原稿.md --output output/python-basic/output/研修.pptx
+.venv\Scripts\python.exe generate_manuscript.py --input output/python-basic/input/スライド原稿.md --output output/python-basic/output/講師用進行原稿.docx
 ```
 
 ひな形から試す場合：
 
 ```powershell
 .venv\Scripts\python.exe generate.py --input templates/スライド原稿_template.md --output output/sample/研修.pptx
+.venv\Scripts\python.exe generate_manuscript.py --input templates/スライド原稿_template.md --output output/sample/講師用進行原稿.docx
 ```
 
 出力先に同名ファイルがある場合はエラーにして保護します。別の名前を指定してください。
@@ -95,6 +97,12 @@ python -m venv .venv
 - 表・画像・入れ子・箇条書きの折り返しは本文では未対応。必要なら複数スライドや別の配布資料に分ける。
 - ノート内はプレーンテキストとして扱う。図・ブランド指定・既存PowerPointテンプレートの適用は初期版の対象外。
 
+### スライドと講師用原稿の分け方
+
+スライドは受講者が読みやすいように、要点・図・操作手順・コードを短く表示します。講師が話す内容は、同じMarkdownの `### ノート` に自然な文章で記述し、`generate_manuscript.py` で別のWordファイルにします。Wordでは「スライド 01｜タイトル」のようにスライド番号を付け、所要時間、表示内容、講師用原稿、進行チェックを順にまとめます。PowerPointのノート欄だけに長い文章を詰め込むより、印刷・加筆・共有がしやすくなります。
+
+講師用原稿は、問いかけ、要点の説明、理解確認と次へのつなぎの順で書くと自然です。所要時間は `所要時間：5分` の形式で必ず記載してください。
+
 16:9、メイリオ、タイトル28pt・本文22ptで出力します。フォントの有無で表示が変わるため、PowerPointで最終確認してください。
 
 ## 既存ファイルと共有
@@ -110,6 +118,6 @@ python -m venv .venv
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-検証対象は原稿の解析、不正入力の拒否、PowerPoint・講師ノートの生成、既存出力の保護です。
+検証対象は原稿の解析、不正入力の拒否、PowerPoint・スライド番号対応Word原稿の生成、既存出力の保護です。
 Copilotとの実際の会話やPowerPointの表示は利用環境で確認が必要です。
 AIへの指示は実行を支援するもので、すべての振る舞いを強制する仕組みではありません。

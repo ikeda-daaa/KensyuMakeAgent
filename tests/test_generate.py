@@ -4,6 +4,7 @@ import unittest
 
 from pptx import Presentation
 from generate import generate, parse_markdown
+from generate_manuscript import generate as generate_manuscript
 from init_training import initialize_training
 
 
@@ -134,6 +135,24 @@ class GeneratorTests(unittest.TestCase):
             deck = Presentation(output)
             all_text = "\n".join(shape.text for shape in deck.slides[0].shapes if hasattr(shape, "text"))
             self.assertIn("pd.read_csv", all_text)
+
+    def test_manuscript_has_slide_numbers_and_notes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "slides.md"
+            source.write_text(CODE_SAMPLE + "\n## 2. 振り返り\n- 学んだことを確認する\n\n### ノート\n所要時間：3分\n最後に理解したことを一人ずつ共有してもらう。\n", encoding="utf-8")
+            output = root / "講師用進行原稿.docx"
+            self.assertEqual(generate_manuscript(source, output), 2)
+            from docx import Document
+
+            document = Document(output)
+            text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+            self.assertIn("スライド 01｜CSVを読み込む", text)
+            self.assertIn("スライド 02｜振り返り", text)
+            self.assertIn("読み込み結果を確認する", text)
+            self.assertIn("最後に理解したこと", text)
+            with self.assertRaises(FileExistsError):
+                generate_manuscript(source, output)
 
 
 if __name__ == "__main__":
