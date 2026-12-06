@@ -33,6 +33,7 @@ CodexがSkillを読み込まない場合は、リポジトリ内の `AGENTS.md` 
 | AGENTS.md | Codex共通指示・既存ファイルの保護 |
 | .agents/skills/training-author/ | Codex用の研修作成Skill |
 | templates/ | 仕様書・構成・スライド・演習のひな形 |
+| templates/6時間研修_穴埋め_template.md | 6時間研修の原稿・スライド・演習の穴埋めシート |
 | rules/ | 教育設計・教材作成・品質確認のルール |
 | workspace/<研修ID>/ | 仕様書、構成、スライド原稿、講師ノート、演習、解答例、QA、事前準備、アンケート |
 | output/<研修ID>/ | PowerPointなどの生成物 |
