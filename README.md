@@ -56,10 +56,17 @@ CodexがSkillを読み込まない場合は、リポジトリ内の `AGENTS.md` 
 | AGENTS.md | Codex共通指示・既存ファイルの保護 |
 | .agents/skills/training-author/ | Codex用の研修作成Skill |
 | templates/ | 仕様書・構成・スライド・演習のひな形 |
+| templates/slide-designs/ | 採用するPowerPoint1点と使い方のREADME。PowerPointはローカル保存 |
 | templates/6時間研修_穴埋め_template.md | 6時間研修の原稿・スライド・演習の穴埋めシート |
 | rules/ | 教育設計・教材作成・品質確認のルール |
 | output/<研修ID>/input/ | 研修仕様、構成、入力資料、実習データ、チャット記録 |
 | output/<研修ID>/output/ | PowerPoint、講師・受講者資料、演習、解答例、QA、ZIPなどの生成物 |
+
+### スライドデザインの使い方
+
+[共通テンプレートの案内](templates/slide-designs/README.md)に記載されたPowerPoint1点を使用します。共通フォルダには、研修作成に必要な採用版と案内を置きます。
+
+研修を作成するエージェントは、使用するテンプレートを `output/<研修ID>/input/デザイン/` にコピーし、使用版を記録してから研修ごとの教材を作成します。テンプレートのコピーは `init_training.py` の自動処理には含まれません。
 
 ## PowerPointの生成
 

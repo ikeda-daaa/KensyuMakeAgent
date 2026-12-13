@@ -5,3 +5,5 @@ workspace/*
 !workspace/README.md
 output/*
 !output/README.md
+templates/slide-designs/*
+!templates/slide-designs/README.md
