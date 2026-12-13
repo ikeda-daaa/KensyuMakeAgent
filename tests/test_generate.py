@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from pptx import Presentation
-from generate import generate, parse_markdown
+from generate import generate, parse_markdown, plan_layout, validate_layout, Region, Slide, CodeBlock
 from init_training import initialize_training
 
 
@@ -134,6 +134,89 @@ class GeneratorTests(unittest.TestCase):
             deck = Presentation(output)
             all_text = "\n".join(shape.text for shape in deck.slides[0].shapes if hasattr(shape, "text"))
             self.assertIn("pd.read_csv", all_text)
+
+    def test_layout_matrix_stays_inside_without_overlap(self):
+        accepted = rejected = 0
+        for bullet_count in range(6):
+            for code_lines in range(1, 25):
+                slide = Slide("本文とコード", bullets=["手順を確認する"] * bullet_count,
+                              code_blocks=[CodeBlock("python", ["print('hello')"] * code_lines)])
+                try:
+                    regions = plan_layout(slide)
+                except ValueError:
+                    rejected += 1
+                    continue
+                accepted += 1
+                validate_layout(list(regions.values()))
+                self.assertLessEqual(regions["code"].y + regions["code"].h, 6.8)
+                if bullet_count:
+                    self.assertLess(regions["body"].y + regions["body"].h, regions["code"].y)
+        self.assertGreater(accepted, 20)
+        self.assertGreater(rejected, 20)
+
+    def test_reject_overflow_before_creating_output(self):
+        overflow = CODE_SAMPLE.replace("- CSVを表として読み込む", "\n".join(["- 手順を確認する"] * 5))
+        overflow = overflow.replace('print(df.head())', "\n".join(["print('hello')"] * 15))
+        long_line = CODE_SAMPLE.replace("import pandas as pd", "a = '" + "x" * 100 + "'")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for index, text in enumerate((overflow, long_line)):
+                source = root / f"bad{index}.md"
+                source.write_text(text, encoding="utf-8")
+                output = root / "new" / "slides.pptx"
+                with self.assertRaises(ValueError):
+                    generate(source, output)
+                self.assertFalse(output.parent.exists())
+
+    def test_layout_rejects_overlap_and_bounds(self):
+        for regions in ([Region("outside", 0, 7, 2, 1)],
+                        [Region("a", 0, 0, 2, 2), Region("b", 1, 1, 2, 2)]):
+            with self.assertRaises(ValueError):
+                validate_layout(regions)
+
+    def test_wide_latin_bullets_reserve_wrapped_lines(self):
+        short = plan_layout(Slide("手順", bullets=["i" * 20]))["body"]
+        wide = plan_layout(Slide("手順", bullets=["W" * 72]))["body"]
+        self.assertGreater(wide.h, short.h)
+        with self.assertRaises(ValueError):
+            plan_layout(Slide("手順", bullets=["W" * 72] * 5))
+
+    def test_break_is_only_an_undistorted_picture_with_notes(self):
+        from PIL import Image
+        from pptx.enum.shapes import MSO_SHAPE_TYPE
+        text = """<!-- 種類: 休憩 -->
+## 1. 休憩
+<!-- 画像: break.png -->
+### ノート
+所要時間：10分
+再開時刻を案内する。
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            Image.new("RGB", (400, 200), "lightblue").save(root / "break.png")
+            source = root / "break.md"
+            source.write_text(text, encoding="utf-8")
+            generate(source, root / "break.pptx")
+            slide = Presentation(root / "break.pptx").slides[0]
+            self.assertEqual(len(slide.shapes), 1)
+            self.assertEqual(slide.shapes[0].shape_type, MSO_SHAPE_TYPE.PICTURE)
+            self.assertAlmostEqual(slide.shapes[0].width / slide.shapes[0].height, 2, places=5)
+            self.assertIn("再開時刻", slide.notes_slide.notes_text_frame.text)
+            # The common CLI image works when an individual image is not specified.
+            source.write_text(text.replace("<!-- 画像: break.png -->", ""), encoding="utf-8")
+            generate(source, root / "common.pptx", break_image=root / "break.png")
+
+    def test_break_missing_corrupt_or_text_leaves_no_output(self):
+        text = "<!-- 種類: 休憩 -->\n## 1. 休憩\n{body}\n### ノート\n所要時間：10分\n再開案内。\n"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "broken.png").write_text("not an image", encoding="utf-8")
+            for body in ("", "<!-- 画像: missing.png -->", "<!-- 画像: broken.png -->", "- 再開案内"):
+                source = root / "bad.md"
+                source.write_text(text.format(body=body), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    generate(source, root / "new/slides.pptx")
+                self.assertFalse((root / "new").exists())
 
 
 if __name__ == "__main__":

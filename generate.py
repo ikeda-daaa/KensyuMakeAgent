@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
+import math
 from pathlib import Path
 import re
 import unicodedata
@@ -47,6 +48,79 @@ class Slide:
     bullets: list[str] = field(default_factory=list)
     code_blocks: list[CodeBlock] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    image: str | None = None
+
+
+@dataclass(frozen=True)
+class Region:
+    name: str
+    x: float
+    y: float
+    w: float
+    h: float
+
+
+SLIDE_WIDTH = 13.333
+SLIDE_HEIGHT = 7.5
+CONTENT_BOTTOM = 6.8
+BODY_LINE_PT = 33
+CODE_LINE_PT = 18
+
+
+def code_text(slide: Slide) -> str:
+    return "\n\n".join("\n".join(block.lines) for block in slide.code_blocks).expandtabs(4)
+
+
+def text_height(lines: list[str], size: int, box_width: float,
+                line_height: int, gap: int = 9, monospace: bool = False) -> float:
+    available = box_width * 72 - 11.52  # 左右の余白0.08インチ
+    # Proportional Latin glyphs such as W can be almost full-width in Meiryo.
+    # Reserve 1.25 em for non-CJK glyphs: Meiryo W can exceed one em.
+    count = sum(max(1, math.ceil((width(line) * size * .62 if monospace else
+                                 sum(1 if unicodedata.east_asian_width(c) in "WF" else 1.25 for c in line) * size) / available))
+                for line in lines)
+    return (count * line_height + max(0, len(lines) - 1) * gap + 7.2) / 72
+
+
+def validate_layout(regions: list[Region]) -> None:
+    """本文・コード・タイトル・ページ番号の範囲と重なりを検証する。"""
+    for r in regions:
+        if min(r.x, r.y, r.w, r.h) < 0 or r.x + r.w > SLIDE_WIDTH + 0.001 or r.y + r.h > SLIDE_HEIGHT + 0.001:
+            raise ValueError(f"{r.name}がスライドの範囲を超えます。内容を分割してください")
+    for i, a in enumerate(regions):
+        for b in regions[i + 1:]:
+            if min(a.x + a.w, b.x + b.w) > max(a.x, b.x) + 0.001 and min(a.y + a.h, b.y + b.h) > max(a.y, b.y) + 0.001:
+                raise ValueError(f"{a.name}と{b.name}が重なります。内容を分割してください")
+
+
+def plan_layout(slide: Slide) -> dict[str, Region]:
+    if slide.slide_type == "休憩":
+        return {"image": Region("image", 0, 0, SLIDE_WIDTH, SLIDE_HEIGHT)}
+    cover = slide.slide_type == "表題"
+    chapter = slide.slide_type == "章区切り"
+    title_size = 34 if cover else 32 if chapter else 28
+    title_y = 1.4 if cover else 0.5
+    title_h = text_height([slide.title], title_size, 11.55, math.ceil(title_size * 1.5), gap=0)
+    layout = {"title": Region("title", .9, title_y, 11.55, title_h)}
+    y = max(3.3, title_y + title_h + .3) if cover else max(1.55, title_y + title_h + .2)
+    if slide.bullets:
+        h = text_height(["・" + v for v in slide.bullets], 22, 11.55, BODY_LINE_PT)
+        layout["body"] = Region("body", .9, y, 11.55, h)
+        y += h + .2
+    if slide.code_blocks:
+        lines = code_text(slide).split("\n")
+        # コードは折り返して意味を変えず、長い行は生成前に拒否する。
+        available = (11.55 - .3) * 72 - 11.52
+        if any(width(line) * 15 * .62 > available for line in lines):
+            raise ValueError("コードの1行が長すぎます。短い行か配布資料へ分けてください")
+        h = text_height(lines, 15, 11.25, CODE_LINE_PT, gap=0, monospace=True) + .3
+        layout["code"] = Region("code", .9, y, 11.55, h)
+        y += h
+    if y > CONTENT_BOTTOM + .001:
+        raise ValueError("本文とコードが表示領域に収まりません。文字サイズを縮めずスライドを分割してください")
+    layout["page"] = Region("page", 11.8, 6.95, .8, .4)
+    validate_layout(list(layout.values()))
+    return layout
 
 
 def width(text: str) -> int:
@@ -60,6 +134,7 @@ def parse_markdown(text: str) -> list[Slide]:
     code_language = ""
     code_lines: list[str] = []
     pending_type: str | None = None
+    pending_image: str | None = None
     seen_header = False
     for line_no, raw in enumerate(text.lstrip("\ufeff").splitlines(), 1):
         line = raw.strip()
@@ -74,6 +149,17 @@ def parse_markdown(text: str) -> list[Slide]:
             continue
         heading = re.fullmatch(r"## (\d+)\. (.+)", line)
         type_comment = re.fullmatch(r"<!--\s*(?:種類|type)\s*:\s*(.+?)\s*-->", line, re.IGNORECASE)
+        image_comment = re.fullmatch(r"<!--\s*(?:画像|image)\s*:\s*(.+?)\s*-->", line, re.IGNORECASE)
+        if image_comment:
+            if slides and not in_notes:
+                if slides[-1].image:
+                    raise ValueError(f"行{line_no}: 画像指定が重複しています")
+                slides[-1].image = image_comment[1]
+            else:
+                if pending_image:
+                    raise ValueError(f"行{line_no}: 画像指定が重複しています")
+                pending_image = image_comment[1]
+            continue
         if type_comment:
             raw_type = type_comment[1]
             slide_type = SLIDE_TYPE_ALIASES.get(raw_type)
@@ -93,8 +179,9 @@ def parse_markdown(text: str) -> list[Slide]:
             title = heading[2].strip()
             if width(title) > 52:
                 raise ValueError(f"行{line_no}: タイトルが長すぎます（全角約26文字まで）")
-            slides.append(Slide(title, pending_type or "説明"))
+            slides.append(Slide(title, pending_type or "説明", image=pending_image))
             pending_type = None
+            pending_image = None
             in_notes = False
         elif line == "# スライド原稿" and not slides and not seen_header:
             seen_header = True
@@ -123,7 +210,15 @@ def parse_markdown(text: str) -> list[Slide]:
         raise ValueError("閉じられていないコードブロックがあります")
     if not slides:
         raise ValueError("スライドがありません")
+    if pending_image:
+        raise ValueError("画像指定に対応するスライドがありません")
     for number, slide in enumerate(slides, 1):
+        if slide.slide_type == "休憩" and (slide.bullets or slide.code_blocks):
+            raise ValueError(f"スライド{number}: 休憩は画像のみです。案内や再開時刻はノートへ移してください")
+        if slide.image and slide.slide_type != "休憩":
+            raise ValueError(f"スライド{number}: この画像指定は休憩スライド専用です")
+        if slide.code_blocks and slide.slide_type in {"表題", "章区切り"}:
+            raise ValueError(f"スライド{number}: コードは説明または実習コードのスライドへ分けてください")
         if slide.slide_type == "実習コード" and not slide.code_blocks:
             raise ValueError(f"スライド{number}: 実習コードにはコードブロックが必要です")
         if slide.slide_type not in {"表題", "休憩"} and not slide.bullets and not slide.code_blocks:
@@ -132,6 +227,8 @@ def parse_markdown(text: str) -> list[Slide]:
             raise ValueError(f"スライド{number}: 本文は最大5項目にしてください")
         if sum(len(block.lines) for block in slide.code_blocks) > 24:
             raise ValueError(f"スライド{number}: コードは24行以内にしてください。長いコードは配布資料へ分けてください")
+        if slide.code_blocks and not code_text(slide).strip():
+            raise ValueError(f"スライド{number}: 空のコードブロックは使えません")
         notes = "\n".join(slide.notes).strip()
         if not notes or not re.search(r"所要時間[：:]\s*\d+\s*分", notes):
             raise ValueError(f"スライド{number}: ノートに所要時間：数字分と説明を記載してください")
@@ -140,12 +237,29 @@ def parse_markdown(text: str) -> list[Slide]:
     return slides
 
 
-def generate(source: Path, destination: Path) -> int:
+def generate(source: Path, destination: Path, *, break_image: Path | None = None) -> int:
     if destination.suffix.lower() != ".pptx":
         raise ValueError("出力ファイルの拡張子は .pptx にしてください")
     if destination.exists():
         raise FileExistsError(f"既存ファイルを保護しました: {destination}")
     slides = parse_markdown(source.read_text(encoding="utf-8-sig"))
+    layouts = []
+    images: dict[int, Path] = {}
+    from PIL import Image
+    for number, content in enumerate(slides, 1):
+        try:
+            layouts.append(plan_layout(content))
+            if content.slide_type == "休憩":
+                image_path = (source.parent / content.image) if content.image else break_image
+                if image_path is None:
+                    raise ValueError("休憩画像を <!-- 画像: パス --> または --break-image で明示してください")
+                with Image.open(image_path) as picture:
+                    if picture.format not in {"PNG", "JPEG"}:
+                        raise ValueError("休憩画像はPNGまたはJPEGにしてください")
+                    picture.verify()
+                images[number] = image_path
+        except (OSError, ValueError) as error:
+            raise ValueError(f"スライド{number}: {error}") from error
     from io import BytesIO
     from pptx import Presentation
     from pptx.dml.color import RGBColor
@@ -153,20 +267,26 @@ def generate(source: Path, destination: Path) -> int:
     from pptx.util import Inches, Pt
 
     presentation = Presentation()
-    presentation.slide_width = Inches(13.333)
-    presentation.slide_height = Inches(7.5)
+    presentation.slide_width = Inches(SLIDE_WIDTH)
+    presentation.slide_height = Inches(SLIDE_HEIGHT)
 
-    def textbox(slide, x, y, w, h, lines, size, color, bold=False, font_name="Meiryo", alignment=None):
-        frame = slide.shapes.add_textbox(
+    def textbox(slide, x, y, w, h, lines, size, color, bold=False, font_name="Meiryo", alignment=None, name="", line_height=None, gap=9):
+        shape = slide.shapes.add_textbox(
             Inches(x), Inches(y), Inches(w), Inches(h)
-        ).text_frame
-        frame.word_wrap = True
-        if alignment is not None:
-            frame.paragraphs[0].alignment = alignment
+        )
+        shape.name = name or shape.name
+        frame = shape.text_frame
+        frame.word_wrap = font_name != "Consolas"
+        frame.margin_left = frame.margin_right = Inches(.08)
+        frame.margin_top = frame.margin_bottom = Inches(.05)
         for index, text in enumerate(lines):
             paragraph = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
             paragraph.text = text
-            paragraph.space_after = Pt(18)
+            paragraph.space_before = Pt(0)
+            paragraph.space_after = Pt(gap if index < len(lines) - 1 else 0)
+            paragraph.line_spacing = Pt(line_height or math.ceil(size * 1.5))
+            if alignment is not None:
+                paragraph.alignment = alignment
             paragraph.font.name = font_name
             paragraph.font.size = Pt(size)
             paragraph.font.bold = bold
@@ -178,50 +298,45 @@ def generate(source: Path, destination: Path) -> int:
         box.fill.solid()
         box.fill.fore_color.rgb = RGBColor.from_string(color)
         box.line.fill.background()
+        box.adjustments[0] = .03  # Keep text inside the colored area near the corners.
         return box
 
     for index, content in enumerate(slides, 1):
         slide = presentation.slides.add_slide(presentation.slide_layouts[6])
         from pptx.enum.text import PP_ALIGN
-        if content.slide_type == "表題":
+        layout = layouts[index - 1]
+        if content.slide_type == "休憩":
+            # Fit the complete illustration without stretching or cropping it.
+            with Image.open(images[index]) as picture:
+                scale = min(SLIDE_WIDTH / picture.width, SLIDE_HEIGHT / picture.height)
+                w, h = picture.width * scale, picture.height * scale
+            slide.shapes.add_picture(str(images[index]), Inches((SLIDE_WIDTH - w) / 2),
+                                    Inches((SLIDE_HEIGHT - h) / 2), width=Inches(w), height=Inches(h))
+            slide.notes_slide.notes_text_frame.text = "\n".join(content.notes).strip()
+            continue
+        if content.slide_type in {"表題", "章区切り"}:
             slide.background.fill.solid()
             slide.background.fill.fore_color.rgb = RGBColor.from_string("17365D")
-            textbox(slide, 1.0, 2.4, 11.3, 1.3, [content.title], 34, "FFFFFF", True, alignment=PP_ALIGN.CENTER)
-            if content.bullets:
-                textbox(slide, 1.5, 4.1, 10.3, 1.2, content.bullets, 22, "DCEBFA", alignment=PP_ALIGN.CENTER)
-        elif content.slide_type == "休憩":
-            accent_box(slide, 0.0, 0.0, 13.333, 7.5, "EAF4F4")
-            textbox(slide, 1.0, 2.6, 11.3, 1.2, [content.title], 36, "176B87", True, alignment=PP_ALIGN.CENTER)
-            textbox(slide, 1.5, 4.2, 10.3, 0.8, content.bullets or ["再開時刻を確認してください"], 20, "2D4A5A", alignment=PP_ALIGN.CENTER)
-        else:
-            title_color = {"章区切り": "FFFFFF", "まとめ": "176B87", "注意": "A4491B", "成果発表": "5E3A8A"}.get(content.slide_type, "17365D")
-            if content.slide_type == "章区切り":
-                accent_box(slide, 0.0, 0.0, 13.333, 7.5, "17365D")
-                textbox(slide, 1.0, 2.7, 11.3, 1.1, [content.title], 32, title_color, True, alignment=PP_ALIGN.CENTER)
-            else:
-                textbox(slide, 0.7, 0.5, 11.9, 0.8, [content.title], 28, title_color, True)
-            bullet_height = 1.55 if content.bullets and content.code_blocks else 4.9
-            body_y = 1.55
-            if content.bullets:
+        for name, region in layout.items():
+            args = (slide, region.x, region.y, region.w, region.h)
+            dark = content.slide_type in {"表題", "章区切り"}
+            if name == "title":
+                size = 34 if content.slide_type == "表題" else 32 if dark else 28
+                color = "FFFFFF" if dark else {"まとめ": "176B87", "注意": "A4491B", "成果発表": "5E3A8A"}.get(content.slide_type, "17365D")
+                textbox(*args, [content.title], size, color, True,
+                        alignment=PP_ALIGN.CENTER if dark else None, name=name)
+            elif name == "body":
                 if content.slide_type in {"実習", "実習コード"}:
-                    accent_box(slide, 0.72, 1.42, 11.85, bullet_height + 0.2, "FFF4E5" if content.slide_type == "実習" else "EAF2FF")
-                    body_y = 1.62
-                textbox(slide, 0.9, body_y, 11.5, bullet_height,
-                        ["・" + bullet for bullet in content.bullets], 22, "202C3A")
-        if content.code_blocks:
-            code_text = "\n\n".join("\n".join(block.lines) for block in content.code_blocks)
-            code_y = 3.0 if content.bullets else 1.55
-            code_height = 4.55 if content.bullets else 5.0
-            box = slide.shapes.add_shape(
-                MSO_SHAPE.ROUNDED_RECTANGLE,
-                Inches(0.9), Inches(code_y), Inches(11.5), Inches(code_height),
-            )
-            box.fill.solid()
-            box.fill.fore_color.rgb = RGBColor.from_string("16243A")
-            box.line.color.rgb = RGBColor.from_string("4C6A8A")
-            textbox(slide, 1.15, code_y + 0.18, 10.9, code_height - 0.35,
-                    [code_text], 15, "F5F7FA", False, "Consolas")
-        textbox(slide, 11.8, 7.0, 0.8, 0.3, [str(index)], 11, "596675")
+                    accent_box(slide, region.x, region.y, region.w, region.h, "EAF2FF").name = "body-background"
+                textbox(*args, ["・" + bullet for bullet in content.bullets], 22,
+                        "DCEBFA" if dark else "202C3A", name=name, line_height=BODY_LINE_PT)
+            elif name == "code":
+                accent_box(slide, region.x, region.y, region.w, region.h, "16243A").name = "code-background"
+                textbox(slide, region.x + .15, region.y + .15, region.w - .3, region.h - .3,
+                        [code_text(content)], 15, "F5F7FA", font_name="Consolas", name=name,
+                        line_height=CODE_LINE_PT, gap=0)
+            else:
+                textbox(*args, [str(index)], 11, "DCEBFA" if dark else "596675", name=name)
         slide.notes_slide.notes_text_frame.text = "\n".join(content.notes).strip()
     buffer = BytesIO()
     presentation.save(buffer)
@@ -236,9 +351,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="研修原稿からPowerPointを生成")
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--break-image", type=Path, help="休憩用PNG/JPEG。個別の画像指定がある場合はそちらを使用")
     args = parser.parse_args()
     try:
-        count = generate(args.input, args.output)
+        count = generate(args.input, args.output, break_image=args.break_image)
     except (OSError, ValueError, ImportError) as error:
         parser.exit(1, f"生成できませんでした: {error}\n")
     print(f"{count}枚を生成しました: {args.output}")

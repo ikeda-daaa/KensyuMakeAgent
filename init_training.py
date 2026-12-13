@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import re
 
@@ -22,6 +23,10 @@ def initialize_training(root: Path, training_id: str) -> Path:
     output_dir = project / "output"
     input_dir.mkdir(parents=True, exist_ok=True)
     output_dir.mkdir(parents=True, exist_ok=True)
+    _write_if_missing(
+        project / "配布版一覧.json",
+        json.dumps({"schema": 1, "latest": None, "releases": []}, ensure_ascii=False, indent=2) + "\n",
+    )
 
     _write_if_missing(
         input_dir / "README.md",

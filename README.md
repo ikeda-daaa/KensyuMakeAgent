@@ -76,13 +76,14 @@ Python 3.10以降を使います。PowerShellでリポジトリのルートか�
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe init_training.py --id python-basic
-.venv\Scripts\python.exe generate.py --input output/python-basic/input/スライド原稿.md --output output/python-basic/output/研修.pptx
+.venv\Scripts\python.exe generate.py --input output/python-basic/output/スライド原稿.md --output output/python-basic/output/研修_v1.pptx
 ```
 
 ひな形から試す場合：
 
 ```powershell
-.venv\Scripts\python.exe generate.py --input templates/スライド原稿_template.md --output output/sample/研修.pptx
+.venv\Scripts\python.exe init_training.py --id sample
+.venv\Scripts\python.exe generate.py --input templates/スライド原稿_template.md --output output/sample/output/研修_v1.pptx
 ```
 
 出力先に同名ファイルがある場合はエラーにして保護します。別の名前を指定してください。
@@ -95,21 +96,36 @@ python -m venv .venv
 - ファイル先頭は任意の `# スライド原稿` 1行。
 - `## 1. タイトル` で1枚を開始。番号は1から連続させる。
 - 本文は `- 本文` の箇条書き1〜5個。各項目全角約36文字まで。
-- コードはMarkdownのフェンス（```python 〜 ```）で記載すると、暗色のコード枠としてスライドに埋め込まれる。1枚24行以内にし、長いコードは配布資料へ分ける。
+- コードはMarkdownのフェンス（```python 〜 ```）で記載すると、暗色のコード枠として埋め込まれる。24行は解析上の上限。実際に収まる行数は本文量で変わり、本文22pt・コード15ptのまま配置を計算する。範囲超過・重なり・長すぎるコード行は出力前にエラーとする。内容を分割し、長いコードは配布資料へ分ける。
 - スライド種類は `<!-- 種類: 表題 -->` のように指定する。基本種類は表題、自己紹介、説明、実習コード、実習、まとめ、休憩で、種類ごとにレイアウトが変わる。詳細は `rules/スライド種類ルール.md` を参照する。
 - タイトルは全角約26文字まで。
 - `### ノート` 以降を次のスライドまで講師ノートとして埋め込む。所要時間と説明を含める。
-- 表・画像・入れ子・箇条書きの折り返しは本文では未対応。必要なら複数スライドや別の配布資料に分ける。
+- 休憩は画像だけを表示する。スライド見出しの直後に `<!-- 画像: images/break.png -->` を指定する（原稿からの相対パス、PNG/JPEG）。全休憩共通の画像は生成コマンドに `--break-image assets/break.png` を追加して指定できる（実行場所からの相対パス）。個別指定を優先し、画像未指定・欠落時は出力しない。本文・コードは置かず、再開時刻などはノートへ記す。ページ番号も表示しない。画像内の文字の有無は目視確認する。
+- 本文の折り返しを見込んで高さを計算する。表・一般スライドの画像・入れ子には未対応。必要なら複数スライドや別の配布資料に分ける。
 - ノート内はプレーンテキストとして扱う。図・ブランド指定・既存PowerPointテンプレートの適用は初期版の対象外。
 
 16:9、メイリオ、タイトル28pt・本文22ptで出力します。フォントの有無で表示が変わるため、PowerPointで最終確認してください。
 
 ## 既存ファイルと共有
 
-テンプレートを直接書き換えず、研修ごとの `output/<研修ID>/input/` に原稿とチャット記録を保存します。
-生成物は隣の `output/` に保存します。実際の研修データと生成物は標準でGit管理対象外です。
+研修作成時はテンプレートをコピーして使います。仕様・構成・チャット記録は `output/<研修ID>/input/`、生成したスライド原稿・PowerPoint・配布物は `output/<研修ID>/output/` に保存します。
+旧 `workspace/` は旧形式として参照し、移動・削除しません。実際の研修データと生成物は標準でGit管理対象外です。
 このリポジトリは公開されているため、社内情報や個人情報をコミットしないでください。
 エージェントは明示的な依頼なしに教材をGitHubへ送信しません。
+
+### 配布する版の選択
+
+`output/<研修ID>/配布版一覧.json` に採用配布版・各版の所在・検証状態・SHA-256を記録します。初期化直後は未選定です。版名や更新日時から自動で選びません。
+
+```powershell
+python releases.py list
+python releases.py list --id python-basic
+python releases.py register --id python-basic --version v1 --learner output/受講者用_v1.zip --instructor output/講師用_v1.zip --quality output/品質チェック_v1.md --slides output/研修_v1.pptx --status "機械検証済み・表示確認待ち" --latest
+```
+
+登録パスは研修フォルダからの相対パスです。ZIP・品質チェックの実在とZIPの整合性を確認して登録します。`--slides` は任意で複数指定できます。登録済み版は変更せず、新しい版名を使います。`--latest` を付けた版を採用配布版とし、従来の版も残します。
+
+一覧表示では全登録ファイルのサイズ・SHA-256を再確認し、欠落・変更時は終了コード1を返します。自動検査は記載された表示品質や解答分離まで保証しません。品質チェックの対象版・確認範囲も確認してください。旧形式の研修は未登録と表示し、現物と `配布状況.md` を確認してから扱います。
 
 ## 検証
 
@@ -117,6 +133,6 @@ python -m venv .venv
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-検証対象は原稿の解析、不正入力の拒否、PowerPoint・講師ノートの生成、既存出力の保護です。
+検証対象は原稿の解析、不正入力の拒否、PowerPoint・講師ノートの生成、配置範囲と重なり、休憩画像、配布索引の欠落・変更検出、既存出力の保護です。
 Copilotとの実際の会話やPowerPointの表示は利用環境で確認が必要です。
 AIへの指示は実行を支援するもので、すべての振る舞いを強制する仕組みではありません。
